@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="{{ get_language() }}">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}{{ app_title }}{% endblock %}</title>
+    <script>
+      (function(){
+        var t = localStorage.getItem("eyeshare-theme") || "auto";
+        var dark = t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+        var s = (Date.now() / 1000) % 60;
+        document.documentElement.style.setProperty("--brand-glow-delay", "-" + s.toFixed(1) + "s");
+      })();
+    </script>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="stylesheet" href="/static/style.css?v={{ v }}">
+  </head>
+  <body>
+    <div class="layout-shell">
+      <header class="topbar">
+        <a class="brand-link" href="/" aria-label="Eyeshare — {{ app_title }}">
+          {% if brand_logo_url %}<span class="brand-logo">
+            <img src="{{ brand_logo_url }}" alt="">
+          </span>{% endif %}
+          <span class="brand-title">Eyeshare</span>
+          {% if app_title and app_title|lower != 'eyeshare' %}<span class="brand-subtitle">{{ app_title }}</span>{% endif %}
+        </a>
+        <div class="topbar-actions">
+          <button type="button" class="header-lang-toggle" onclick="toggleLanguage()" title="{{ t('header.toggle_language') }}">
+            <span class="lang-label">{{ get_language()|upper }}</span>
+          </button>
+          <button type="button" class="header-theme-toggle" id="theme-toggle" onclick="cycleTheme()" title="{{ t('header.toggle_theme') }}">
+            <span class="theme-icon theme-icon-light" aria-hidden="true">&#9788;</span>
+            <span class="theme-icon theme-icon-dark" aria-hidden="true">&#9790;</span>
+            <span class="theme-icon theme-icon-auto" aria-hidden="true">&#9680;</span>
+          </button>
+          <div class="topbar-user">
+            {% if is_admin %}<span class="admin-badge">{{ t('header.admin') }}</span>{% endif %}
+            <span class="user-name">{{ current_user }}</span>
+            <a class="logout-link" href="{{ logout_url }}" aria-label="{{ t('header.logout') }}" title="{{ t('header.logout') }}">
+              <svg class="header-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </a>
+          </div>
+        </div>
+      </header>
+      <main>
+        {% block content %}{% endblock %}
+      </main>
+      <footer class="site-footer">
+        <div class="site-footer-inner">
+          <span class="footer-version">Eyeshare {{ app_version }}</span>
+          {% if copyright_text %}
+            <span class="footer-sep" aria-hidden="true">&middot;</span>
+            {{ copyright_text }}
+          {% endif %}
+          {% for link in footer_links %}
+            <span class="footer-sep" aria-hidden="true">&middot;</span>
+            <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer">{{ link.label }}</a>
+          {% endfor %}
+        </div>
+      </footer>
+    </div>
+    <script>
+      var EYESHARE_LANG = "{{ get_language() }}";
+      var EYESHARE_TRANSLATIONS = {{ get_translations_json()|safe }};
+      function T(key) {
+        var text = EYESHARE_TRANSLATIONS[key] || key;
+        for (var i = 1; i < arguments.length; i += 2) {
+          text = text.replace("{" + arguments[i] + "}", arguments[i + 1]);
+        }
+        return text;
+      }
+
+      function toggleLanguage() {
+        var langs = {{ supported_languages|tojson }};
+        var idx = langs.indexOf(EYESHARE_LANG);
+        var next = langs[(idx + 1) % langs.length];
+        localStorage.setItem("eyeshare-lang", next);
+        document.cookie = "eyeshare-lang=" + next + ";path=/;max-age=31536000;SameSite=Lax;Secure";
+        location.reload();
+      }
+      (function syncLangCookie() {
+        var saved = localStorage.getItem("eyeshare-lang");
+        if (saved && saved !== EYESHARE_LANG) {
+          document.cookie = "eyeshare-lang=" + saved + ";path=/;max-age=31536000;SameSite=Lax;Secure";
+          location.reload();
+        }
+        if (!saved) localStorage.setItem("eyeshare-lang", EYESHARE_LANG);
+      })();
+
+      (function initThemeToggle() {
+        var states = ["light", "dark", "auto"];
+        var current = localStorage.getItem("eyeshare-theme") || "auto";
+        applyTheme(current);
+        window.cycleTheme = function() {
+          var idx = (states.indexOf(current) + 1) % states.length;
+          current = states[idx];
+          localStorage.setItem("eyeshare-theme", current);
+          applyTheme(current);
+        };
+        function applyTheme(t) {
+          var html = document.documentElement;
+          var btn = document.getElementById("theme-toggle");
+          if (t === "light") html.setAttribute("data-theme", "light");
+          else if (t === "dark") html.setAttribute("data-theme", "dark");
+          else html.setAttribute("data-theme", matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+          if (btn) btn.setAttribute("data-state", t);
+        }
+        matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function() {
+          if (current === "auto") applyTheme("auto");
+        });
+      })();
+    </script>
+    <script src="/static/app.js?v={{ v }}"></script>
+  </body>
+</html>

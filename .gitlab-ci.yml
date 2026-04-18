@@ -1,0 +1,30 @@
+stages:
+  - check
+  - deploy
+
+lint:
+  stage: check
+  image: python:3.12-slim
+  script:
+    - pip install --no-cache-dir ruff==0.8.4
+    - ruff check .
+
+test:
+  stage: check
+  image: python:3.12-slim
+  script:
+    - pip install --no-cache-dir -r requirements-dev.txt
+    - pytest -v
+
+deploy:
+  stage: deploy
+  image: alpine/curl
+  only:
+    - main
+  script:
+    - |
+      env | grep '^DEPLOY_WEBHOOK' | while IFS='=' read -r name url; do
+        echo "Triggering ${name}..."
+        curl -f --show-error -X POST "$url"
+        echo " -> OK"
+      done

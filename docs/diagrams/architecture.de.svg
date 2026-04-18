@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" preserveAspectRatio="xMidYMid meet" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/>
+    </marker>
+    <style>
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #30363d; stroke-width: 1.5; }
+      .box-user { stroke: #58a6ff; }
+      .box-proxy { stroke: #f78166; }
+      .box-app { stroke: #3fb950; }
+      .box-store { stroke: #d2a8ff; }
+      .box-ext { stroke: #8b949e; stroke-dasharray: 4 3; }
+      .network { fill: none; stroke: #3fb950; stroke-width: 1.5; stroke-dasharray: 6 4; opacity: 0.6; }
+      .title { fill: #e6edf3; font-size: 17px; font-weight: 600; }
+      .subtitle { fill: #8b949e; font-size: 12px; }
+      .label { fill: #e6edf3; font-size: 14px; }
+      .arrow-label { fill: #8b949e; font-size: 11px; }
+      .legend { fill: #6e7681; font-size: 11px; }
+      .heading { fill: #e6edf3; font-size: 20px; font-weight: 700; }
+      .network-label { fill: #3fb950; font-size: 11px; font-weight: 500; letter-spacing: 0.4px; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="960" height="640"/>
+
+  <text class="heading" x="40" y="42">eyeshare — Architektur</text>
+  <text class="subtitle" x="40" y="62">Request-Fluss vom Browser über den Proxy bis zum Dateisystem</text>
+
+  <!-- Browser -->
+  <g>
+    <rect class="box box-user" x="400" y="95" width="160" height="60" rx="8"/>
+    <text class="label" x="480" y="122" text-anchor="middle">Browser</text>
+    <text class="subtitle" x="480" y="140" text-anchor="middle">Benutzer</text>
+  </g>
+
+  <!-- Arrow: browser -> reverse proxy -->
+  <line x1="480" y1="155" x2="480" y2="195" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text class="arrow-label" x="492" y="180">HTTPS</text>
+
+  <!-- Reverse Proxy -->
+  <g>
+    <rect class="box box-ext" x="380" y="200" width="200" height="60" rx="8"/>
+    <text class="label" x="480" y="227" text-anchor="middle">Reverse Proxy · TLS</text>
+    <text class="subtitle" x="480" y="245" text-anchor="middle">NPM, Caddy, Traefik, nginx …</text>
+  </g>
+
+  <!-- Arrow: reverse proxy -> oauth2-proxy -->
+  <line x1="480" y1="260" x2="480" y2="318" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text class="arrow-label" x="492" y="293">HTTP</text>
+
+  <!-- Docker network boundary -->
+  <rect class="network" x="50" y="310" width="860" height="290" rx="12"/>
+  <text class="network-label" x="66" y="328">DOCKER-NETZWERK · Projekt eyeshare</text>
+
+  <!-- oauth2-proxy -->
+  <g>
+    <rect class="box box-proxy" x="400" y="345" width="160" height="70" rx="8"/>
+    <text class="label" x="480" y="372" text-anchor="middle">oauth2-proxy</text>
+    <text class="subtitle" x="480" y="390" text-anchor="middle">authentifiziert,</text>
+    <text class="subtitle" x="480" y="405" text-anchor="middle">setzt X-Forwarded-*</text>
+  </g>
+
+  <!-- Valkey -->
+  <g>
+    <rect class="box box-store" x="690" y="345" width="180" height="70" rx="8"/>
+    <text class="label" x="780" y="375" text-anchor="middle">Session-Store</text>
+    <text class="subtitle" x="780" y="395" text-anchor="middle">Valkey</text>
+  </g>
+
+  <!-- Arrow: oauth2-proxy <-> valkey -->
+  <line x1="560" y1="380" x2="690" y2="380" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text class="arrow-label" x="625" y="372" text-anchor="middle">Sessions</text>
+
+  <!-- Arrow: oauth2-proxy -> app -->
+  <line x1="480" y1="415" x2="480" y2="475" stroke="#58a6ff" stroke-width="2" marker-end="url(#arrow-accent)"/>
+  <text class="arrow-label" x="492" y="450">X-Forwarded-Email</text>
+  <text class="arrow-label" x="492" y="464">X-Forwarded-Groups</text>
+
+  <!-- app -->
+  <g>
+    <rect class="box box-app" x="400" y="480" width="160" height="60" rx="8"/>
+    <text class="label" x="480" y="507" text-anchor="middle">eyeshare-App</text>
+    <text class="subtitle" x="480" y="525" text-anchor="middle">FastAPI, :8080</text>
+  </g>
+
+  <!-- Arrow: app -> volume -->
+  <line x1="480" y1="540" x2="480" y2="578" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Volume -->
+  <g>
+    <rect class="box box-store" x="380" y="580" width="200" height="34" rx="8"/>
+    <text class="label" x="480" y="602" text-anchor="middle">/data/files — Volume</text>
+  </g>
+
+  <!-- External OIDC -->
+  <g>
+    <rect class="box box-ext" x="90" y="345" width="180" height="70" rx="8"/>
+    <text class="label" x="180" y="372" text-anchor="middle">OIDC-Provider</text>
+    <text class="subtitle" x="180" y="390" text-anchor="middle">Entra ID, Keycloak,</text>
+    <text class="subtitle" x="180" y="405" text-anchor="middle">Google … (extern)</text>
+  </g>
+
+  <!-- Arrow: oauth2-proxy -> OIDC -->
+  <line x1="400" y1="380" x2="270" y2="380" stroke="#8b949e" stroke-width="1.5" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <text class="arrow-label" x="335" y="372" text-anchor="middle">OIDC-Flow</text>
+</svg>
