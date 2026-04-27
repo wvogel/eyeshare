@@ -38,5 +38,9 @@
   "upload.start": "Upload",
   "error.forbidden": "Access denied",
   "error.not_found": "Not found",
-  "error.server": "Server error"
+  "error.server": "Server error",
+  "pagination.label": "Pagination",
+  "pagination.previous": "Previous",
+  "pagination.next": "Next",
+  "pagination.summary": "Page {current} of {total} — {count} entries"
 }

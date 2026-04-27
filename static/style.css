@@ -489,6 +489,80 @@ main, header, footer, section, aside {
   border-bottom: none;
 }
 
+.sort-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.1s;
+}
+.sort-link:hover {
+  color: var(--text);
+}
+.sort-link.sort-active {
+  color: var(--text);
+}
+.sort-indicator {
+  font-size: 0.6rem;
+  line-height: 1;
+  opacity: 0.85;
+}
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: center;
+  align-items: center;
+  margin-top: 16px;
+}
+.pagination .page-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 0.85rem;
+  color: var(--muted);
+  background: var(--panel-alt);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  text-decoration: none;
+  transition: background-color 0.1s, color 0.1s, border-color 0.1s;
+}
+.pagination a.page-link:hover {
+  color: var(--text);
+  background: var(--panel);
+  border-color: var(--line-strong, var(--muted));
+}
+.pagination .page-link-current {
+  color: var(--text);
+  background: var(--accent, #3a6a9a);
+  border-color: var(--accent, #3a6a9a);
+  font-weight: 600;
+}
+.pagination .page-link-disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.pagination .page-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  color: var(--muted);
+  user-select: none;
+}
+.pagination-summary {
+  margin: 8px 0 0;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
 .col-icon {
   width: 40px;
   text-align: center;

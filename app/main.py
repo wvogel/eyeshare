@@ -164,9 +164,40 @@ def index():
     return RedirectResponse(url="/browse/", status_code=302)
 
 
+SORTABLE_COLUMNS = ("name", "size", "modified")
+PAGE_SIZE = 25
+
+
+def _sort_key(column: str):
+    if column == "size":
+        return lambda e: (e["size"] or 0, e["name"].lower())
+    if column == "modified":
+        return lambda e: (e["modified"], e["name"].lower())
+    return lambda e: e["name"].lower()
+
+
+def _page_window(current: int, total: int, around: int = 2) -> list[int | None]:
+    """Compact page list with `None` as ellipsis marker.
+
+    Always includes first and last page; shows `around` neighbours of the current.
+    """
+    if total <= 7:
+        return list(range(1, total + 1))
+    pages: list[int | None] = [1]
+    start = max(2, current - around)
+    end = min(total - 1, current + around)
+    if start > 2:
+        pages.append(None)
+    pages.extend(range(start, end + 1))
+    if end < total - 1:
+        pages.append(None)
+    pages.append(total)
+    return pages
+
+
 @app.get("/browse")
 @app.get("/browse/{path:path}")
-def browse(request: Request, path: str = ""):
+def browse(request: Request, path: str = "", sort: str = "name", dir: str = "asc", page: int = 1):
     abs_path = safe_join(FILES_ROOT, path)
 
     if os.path.isfile(abs_path):
@@ -202,7 +233,24 @@ def browse(request: Request, path: str = ""):
     except PermissionError as e:
         raise HTTPException(status_code=403, detail="Access denied") from e
 
-    entries.sort(key=lambda e: (not e["is_dir"], e["name"].lower()))
+    # Validate sort params; fall back to defaults silently on bogus input.
+    if sort not in SORTABLE_COLUMNS:
+        sort = "name"
+    if dir not in ("asc", "desc"):
+        dir = "asc"
+
+    # Sort folders and files separately so folders always lead, regardless of direction.
+    key_fn = _sort_key(sort)
+    folders = sorted((e for e in entries if e["is_dir"]), key=key_fn, reverse=(dir == "desc"))
+    files = sorted((e for e in entries if not e["is_dir"]), key=key_fn, reverse=(dir == "desc"))
+    entries = folders + files
+
+    # Paginate. Pagination only renders when total > PAGE_SIZE; the slice below is a no-op otherwise.
+    total = len(entries)
+    total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = max(1, min(page, total_pages))
+    start = (page - 1) * PAGE_SIZE
+    entries = entries[start : start + PAGE_SIZE]
 
     breadcrumbs = []
     if path:
@@ -218,6 +266,13 @@ def browse(request: Request, path: str = ""):
         "entries": entries,
         "breadcrumbs": breadcrumbs,
         "current_path": path.strip("/"),
+        "sort": sort,
+        "dir": dir,
+        "page": page,
+        "total": total,
+        "total_pages": total_pages,
+        "page_size": PAGE_SIZE,
+        "page_window": _page_window(page, total_pages),
     })
     return templates.TemplateResponse("browse.html", ctx)
 

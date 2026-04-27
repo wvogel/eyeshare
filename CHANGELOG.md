@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Sortable column headers in the file list. Clicking *Name*, *Size*, or
+  *Modified* sorts the current folder by that column and toggles the
+  direction on subsequent clicks. Folders are always grouped at the top
+  regardless of sort direction. Sort state is preserved across folder
+  navigation via query parameters (`?sort=…&dir=…`), so a sort applied at
+  one level carries into subfolders.
+- Pagination at 25 entries per page. Folders with more than 25 items show a
+  page navigator with `Previous` / `Next`, numbered pages, and ellipses for
+  large page counts. Sort and pagination are independent: switching sort
+  resets to page 1, switching page preserves sort.
+
 ## [1.1.0] — 2026-04-18
 
 First public release.

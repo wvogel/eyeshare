@@ -2,12 +2,22 @@
 
 {% block title %}{{ t('browse.title') }} – {{ app_title }}{% endblock %}
 
+{# Persist sort state across navigation; empty string when on defaults so URLs stay clean. #}
+{% set sort_query = ('?sort=' ~ sort ~ '&dir=' ~ dir) if (sort != 'name' or dir != 'asc') else '' %}
+{% macro sort_link(col) -%}
+  {%- if sort == col -%}
+    ?sort={{ col }}&dir={{ 'asc' if dir == 'desc' else 'desc' }}
+  {%- else -%}
+    ?sort={{ col }}&dir={{ 'asc' if col == 'name' else 'desc' }}
+  {%- endif -%}
+{%- endmacro %}
+
 {% block content %}
 <div class="browse-page">
 
   {# ── Breadcrumb ────────────────────────────────────────────── #}
   <nav class="breadcrumb" aria-label="Breadcrumb">
-    <a href="/browse/" class="breadcrumb-item breadcrumb-home">
+    <a href="/browse/{{ sort_query }}" class="breadcrumb-item breadcrumb-home">
       <svg class="breadcrumb-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
     </a>
     {% for bc in breadcrumbs %}
@@ -15,7 +25,7 @@
       {% if loop.last %}
         <span class="breadcrumb-item breadcrumb-current">{{ bc.name }}</span>
       {% else %}
-        <a class="breadcrumb-item" href="/browse/{{ bc.path|urlencode_path }}">{{ bc.name }}</a>
+        <a class="breadcrumb-item" href="/browse/{{ bc.path|urlencode_path }}{{ sort_query }}">{{ bc.name }}</a>
       {% endif %}
     {% endfor %}
   </nav>
@@ -65,9 +75,24 @@
       <thead>
         <tr>
           <th class="col-icon"></th>
-          <th class="col-name">{{ t('browse.name') }}</th>
-          <th class="col-size">{{ t('browse.size') }}</th>
-          <th class="col-modified">{{ t('browse.modified') }}</th>
+          <th class="col-name">
+            <a href="{{ sort_link('name') }}" class="sort-link {% if sort == 'name' %}sort-active{% endif %}">
+              {{ t('browse.name') }}
+              {% if sort == 'name' %}<span class="sort-indicator" aria-hidden="true">{{ '▲' if dir == 'asc' else '▼' }}</span>{% endif %}
+            </a>
+          </th>
+          <th class="col-size">
+            <a href="{{ sort_link('size') }}" class="sort-link {% if sort == 'size' %}sort-active{% endif %}">
+              {{ t('browse.size') }}
+              {% if sort == 'size' %}<span class="sort-indicator" aria-hidden="true">{{ '▲' if dir == 'asc' else '▼' }}</span>{% endif %}
+            </a>
+          </th>
+          <th class="col-modified">
+            <a href="{{ sort_link('modified') }}" class="sort-link {% if sort == 'modified' %}sort-active{% endif %}">
+              {{ t('browse.modified') }}
+              {% if sort == 'modified' %}<span class="sort-indicator" aria-hidden="true">{{ '▲' if dir == 'asc' else '▼' }}</span>{% endif %}
+            </a>
+          </th>
           <th class="col-actions">{{ t('browse.actions') }}</th>
         </tr>
       </thead>
@@ -81,7 +106,7 @@
           </td>
           <td class="col-name">
             {% if entry.is_dir %}
-              <a href="/browse/{{ entry_url }}" class="file-link folder-link">{{ entry.name }}</a>
+              <a href="/browse/{{ entry_url }}{{ sort_query }}" class="file-link folder-link">{{ entry.name }}</a>
             {% else %}
               <a href="/browse/{{ entry_url }}" class="file-link" {% if entry.can_inline %}target="_blank"{% endif %}>{{ entry.name }}</a>
             {% endif %}
@@ -115,6 +140,34 @@
       </tbody>
     </table>
   </div>
+
+  {% if total > page_size %}
+    {% set page_qs = '&sort=' ~ sort ~ '&dir=' ~ dir %}
+    <nav class="pagination" aria-label="{{ t('pagination.label') }}">
+      {% if page > 1 %}
+        <a class="page-link" rel="prev" href="?page={{ page - 1 }}{{ page_qs }}">‹ {{ t('pagination.previous') }}</a>
+      {% else %}
+        <span class="page-link page-link-disabled" aria-disabled="true">‹ {{ t('pagination.previous') }}</span>
+      {% endif %}
+
+      {% for p in page_window %}
+        {% if p is none %}
+          <span class="page-ellipsis" aria-hidden="true">…</span>
+        {% elif p == page %}
+          <span class="page-link page-link-current" aria-current="page">{{ p }}</span>
+        {% else %}
+          <a class="page-link" href="?page={{ p }}{{ page_qs }}">{{ p }}</a>
+        {% endif %}
+      {% endfor %}
+
+      {% if page < total_pages %}
+        <a class="page-link" rel="next" href="?page={{ page + 1 }}{{ page_qs }}">{{ t('pagination.next') }} ›</a>
+      {% else %}
+        <span class="page-link page-link-disabled" aria-disabled="true">{{ t('pagination.next') }} ›</span>
+      {% endif %}
+    </nav>
+    <p class="pagination-summary">{{ t('pagination.summary', current=page, total=total_pages, count=total) }}</p>
+  {% endif %}
   {% else %}
   <div class="empty-state">
     <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>

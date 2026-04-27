@@ -38,5 +38,9 @@
   "upload.start": "Hochladen",
   "error.forbidden": "Zugriff verweigert",
   "error.not_found": "Nicht gefunden",
-  "error.server": "Serverfehler"
+  "error.server": "Serverfehler",
+  "pagination.label": "Seitennavigation",
+  "pagination.previous": "Zurück",
+  "pagination.next": "Weiter",
+  "pagination.summary": "Seite {current} von {total} — {count} Einträge"
 }
