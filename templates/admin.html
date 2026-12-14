@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+{% block title %}{{ t('audit.title') }} — {{ app_title }}{% endblock %}
+{% block content %}
+<section class="audit" id="audit-app" data-retention="{{ retention_days }}">
+  <header class="audit-head">
+    <h1 class="audit-title">{{ t('audit.title') }}</h1>
+    <p class="audit-sub">{{ t('audit.subtitle') }}</p>
+  </header>
+
+  <div class="audit-overview" id="audit-overview">
+    <div class="stat-card"><span class="stat-value" id="ov-today">–</span><span class="stat-label">{{ t('audit.ov_today') }}</span></div>
+    <div class="stat-card"><span class="stat-value" id="ov-actors">–</span><span class="stat-label">{{ t('audit.ov_actors') }}</span></div>
+    <div class="stat-card"><span class="stat-value" id="ov-total">–</span><span class="stat-label">{{ t('audit.ov_total') }}</span></div>
+    <div class="stat-card"><span class="stat-value" id="ov-retention">–</span><span class="stat-label">{{ t('audit.ov_retention') }}</span></div>
+    <div class="stat-card stat-card--wide"><span class="stat-label">{{ t('audit.ov_top') }}</span><div class="stat-top" id="ov-top"></div></div>
+  </div>
+
+  <form class="audit-filters" id="audit-filters" onsubmit="return false">
+    <select id="f-type" class="audit-input" aria-label="{{ t('audit.f_type') }}">
+      <option value="">{{ t('audit.f_type') }}</option>
+    </select>
+    <input id="f-actor" class="audit-input" type="text" placeholder="{{ t('audit.f_actor') }}">
+    <input id="f-path" class="audit-input" type="text" placeholder="{{ t('audit.f_path') }}">
+    <select id="f-status" class="audit-input" aria-label="{{ t('audit.f_status') }}">
+      <option value="">{{ t('audit.f_status') }}</option>
+      <option value="ok">ok</option>
+      <option value="denied">denied</option>
+      <option value="error">error</option>
+    </select>
+    <input id="f-from" class="audit-input" type="datetime-local" aria-label="{{ t('audit.f_from') }}" title="{{ t('audit.f_from') }}">
+    <input id="f-to" class="audit-input" type="datetime-local" aria-label="{{ t('audit.f_to') }}" title="{{ t('audit.f_to') }}">
+    <button type="button" class="btn btn-secondary" id="f-apply">{{ t('audit.f_apply') }}</button>
+    <button type="button" class="btn btn-secondary" id="f-clear">{{ t('audit.f_clear') }}</button>
+    <label class="audit-live"><input type="checkbox" id="f-live" checked> {{ t('audit.live') }}</label>
+    <span class="audit-filters-spacer"></span>
+    <button type="button" class="btn btn-secondary" id="e-csv">{{ t('audit.export_csv') }}</button>
+    <button type="button" class="btn btn-secondary" id="e-json">{{ t('audit.export_json') }}</button>
+  </form>
+
+  <div class="audit-table">
+    <div class="ev-head" role="row" aria-hidden="true">
+      <span class="ev-ts">{{ t('audit.col_time') }}</span>
+      <span class="ev-icon"></span>
+      <span>{{ t('audit.col_actor') }}</span>
+      <span>{{ t('audit.col_path') }}</span>
+      <span>{{ t('audit.col_detail') }}</span>
+    </div>
+    <div class="audit-list" id="audit-list" aria-live="polite"></div>
+  </div>
+
+  <nav class="audit-pager" aria-label="{{ t('pagination.label') }}">
+    <button type="button" class="btn btn-secondary" id="p-prev">{{ t('pagination.previous') }}</button>
+    <span class="audit-pageinfo" id="p-info"></span>
+    <button type="button" class="btn btn-secondary" id="p-next">{{ t('pagination.next') }}</button>
+  </nav>
+</section>
+
+<script>
+// Deferred: this script lives in the content block, which the browser parses
+// BEFORE base.html's later <script> that defines T() and EYESHARE_TRANSLATIONS.
+// Running on DOMContentLoaded guarantees those helpers exist first.
+document.addEventListener("DOMContentLoaded", function () {
+  var PAGE_SIZE = 50, POLL_MS = 10000;
+  var page = 1, total = 0;
+  var TYPES = ["session_start", "logout", "file_view", "download", "zip_download",
+               "upload", "mkdir", "rename", "delete", "access_denied"];
+  var TYPE_ICON = {
+    session_start: "→", logout: "←", file_view: "👁", download: "⬇", zip_download: "🗜",
+    upload: "⬆", mkdir: "📁", rename: "✎", delete: "🗑", access_denied: "⛔"
+  };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var typeSel = $("f-type");
+  TYPES.forEach(function (t) {
+    var o = document.createElement("option");
+    o.value = t; o.textContent = T("audit.type." + t);
+    typeSel.appendChild(o);
+  });
+
+  function toIso(v) { return v ? new Date(v).toISOString() : ""; }
+
+  function filters() {
+    return {
+      event_type: $("f-type").value,
+      actor: $("f-actor").value.trim(),
+      path: $("f-path").value.trim(),
+      status: $("f-status").value,
+      ts_from: toIso($("f-from").value),
+      ts_to: toIso($("f-to").value)
+    };
+  }
+
+  function qs(extra) {
+    var f = filters(), parts = [];
+    Object.keys(f).forEach(function (k) { if (f[k]) parts.push(k + "=" + encodeURIComponent(f[k])); });
+    if (extra) Object.keys(extra).forEach(function (k) { parts.push(k + "=" + encodeURIComponent(extra[k])); });
+    return parts.join("&");
+  }
+
+  function fmtTs(iso) {
+    var d = new Date(iso);
+    return d.toLocaleString(EYESHARE_LANG === "de" ? "de-DE" : "en-GB");
+  }
+
+  function renderEvents(events) {
+    var list = $("audit-list");
+    list.innerHTML = "";
+    if (!events.length) {
+      list.innerHTML = '<p class="audit-empty">' + T("audit.empty") + "</p>";
+      return;
+    }
+    events.forEach(function (e) {
+      var row = document.createElement("div");
+      row.className = "ev ev--" + e.event_type + (e.status !== "ok" ? " ev--" + e.status : "");
+      var detail = fmtDetail(e.detail);
+      var typeLabel = T("audit.type." + e.event_type);
+      row.innerHTML =
+        '<time class="ev-ts" datetime="' + escapeAttr(e.ts) + '">' + fmtTs(e.ts) + "</time>" +
+        '<span class="ev-icon" role="img" aria-label="' + escapeAttr(typeLabel) + '" data-tip="' + escapeAttr(typeLabel) + '">' + (TYPE_ICON[e.event_type] || "•") + "</span>" +
+        '<span class="ev-actor" data-tip="' + escapeAttr(e.actor) + '">' + escapeHtml(e.actor) + "</span>" +
+        '<span class="ev-path" data-tip="' + escapeAttr(e.path || "") + '">' + escapeHtml(e.path || "") + "</span>" +
+        '<span class="ev-detail" data-tip="' + escapeAttr(detail) + '">' + escapeHtml(detail) + "</span>";
+      list.appendChild(row);
+    });
+  }
+
+  // Turn the stored detail object into something a human reads at a glance,
+  // instead of dumping raw JSON. Unknown keys fall back to "key: value" so
+  // nothing silently disappears; the pure-noise "is_dir: false" is dropped.
+  function fmtBytes(n) {
+    if (n < 1024) return n + " B";
+    var u = ["KB", "MB", "GB", "TB"], i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < u.length - 1);
+    return n.toFixed(n < 10 ? 1 : 0).replace(".", EYESHARE_LANG === "de" ? "," : ".") + " " + u[i];
+  }
+
+  function fmtDetail(d) {
+    if (!d || typeof d !== "object") return "";
+    var parts = [];
+    if (d.new_name) parts.push("→ " + d.new_name);
+    if (d.is_dir === true) parts.push(T("audit.detail.folder"));
+    if (typeof d.size === "number") parts.push(fmtBytes(d.size));
+    if (typeof d.files === "number") parts.push(T("audit.detail.files", "n", d.files));
+    if (d.reason) {
+      var key = "audit.detail.reason." + d.reason, r = T(key);
+      if (r === key) r = d.reason;  // unknown reason → show as-is
+      parts.push((d.method ? d.method + " · " : "") + r);
+    }
+    // Keys deliberately not shown: is_dir=false (noise) and name (mkdir — the
+    // folder is already named in the path column).
+    Object.keys(d).forEach(function (k) {
+      if (["new_name", "is_dir", "size", "files", "reason", "method", "name"].indexOf(k) === -1) {
+        parts.push(k + ": " + d[k]);
+      }
+    });
+    return parts.join(" · ");
+  }
+
+  function escapeHtml(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function escapeAttr(s) { return escapeHtml(s); }
+
+  // Instant tooltips without the native title-attribute delay: the icon's
+  // meaning and any value the row truncates. One element on <body> escapes the
+  // table's overflow clipping; delegation covers rows re-rendered on refresh.
+  var tipEl = document.createElement("div");
+  tipEl.className = "ev-tip";
+  document.body.appendChild(tipEl);
+  var tipFor = null;
+  function placeTip(x, y) {
+    var w = tipEl.offsetWidth;
+    tipEl.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 8)) + "px";
+    tipEl.style.top = (y + 18) + "px";
+  }
+  document.addEventListener("mouseover", function (e) {
+    var el = e.target.closest && e.target.closest("[data-tip]");
+    var tip = el && el.getAttribute("data-tip");
+    if (!tip) return;
+    tipFor = el;
+    tipEl.textContent = tip;
+    tipEl.classList.add("on");
+    placeTip(e.clientX, e.clientY);
+  });
+  document.addEventListener("mousemove", function (e) { if (tipFor) placeTip(e.clientX, e.clientY); });
+  document.addEventListener("mouseout", function (e) {
+    if (tipFor && (!e.relatedTarget || !tipFor.contains(e.relatedTarget))) { tipFor = null; tipEl.classList.remove("on"); }
+  });
+
+  function loadOverview() {
+    fetch("/admin/api/overview", { headers: { "Accept": "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (ov) {
+        $("ov-today").textContent = ov.today_events;
+        $("ov-actors").textContent = ov.today_actors;
+        $("ov-total").textContent = ov.total;
+        $("ov-retention").textContent = ov.retention_days ? ov.retention_days + " " + T("audit.days") : "∞";
+        var top = $("ov-top"); top.innerHTML = "";
+        (ov.top_types || []).forEach(function (pair) {
+          var chip = document.createElement("span");
+          chip.className = "top-chip";
+          chip.textContent = T("audit.type." + pair[0]) + " " + pair[1];
+          top.appendChild(chip);
+        });
+      })
+      .catch(function () {});
+  }
+
+  function load(p) {
+    page = p;
+    var query = qs({ page: page, page_size: PAGE_SIZE });
+    fetch("/admin/api/events?" + query, { headers: { "Accept": "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        total = res.total;
+        renderEvents(res.events);
+        var pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+        $("p-info").textContent = T("pagination.summary", "current", page, "total", pages, "count", total);
+        $("p-prev").disabled = page <= 1;
+        $("p-next").disabled = page >= pages;
+      })
+      .catch(function () {});
+  }
+
+  function reload() { loadOverview(); load(1); }
+
+  $("f-apply").addEventListener("click", function () { load(1); loadOverview(); });
+  $("f-clear").addEventListener("click", function () {
+    ["f-type", "f-actor", "f-path", "f-status", "f-from", "f-to"].forEach(function (id) { $(id).value = ""; });
+    load(1); loadOverview();
+  });
+  $("p-prev").addEventListener("click", function () { if (page > 1) load(page - 1); });
+  $("p-next").addEventListener("click", function () { load(page + 1); });
+  $("e-csv").addEventListener("click", function () { window.location = "/admin/api/export?" + qs({ format: "csv" }); });
+  $("e-json").addEventListener("click", function () { window.open("/admin/api/export?" + qs({ format: "json" }), "_blank"); });
+
+  setInterval(function () {
+    if ($("f-live").checked && !document.hidden && page === 1) reload();
+  }, POLL_MS);
+
+  reload();
+});
+</script>
+{% endblock %}

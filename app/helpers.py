@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+from urllib.parse import quote
 
 from fastapi import HTTPException, Request
 
@@ -14,6 +15,7 @@ from app.config import (
     COPYRIGHT_TEXT,
     FOOTER_LINKS,
     LOGOUT_URL,
+    SUPERADMIN_GROUP_IDS,
 )
 from app.i18n import t
 
@@ -27,12 +29,26 @@ def get_email(request: Request) -> str:
     )
 
 
+def _user_groups(request: Request) -> set[str]:
+    groups_raw = request.headers.get("x-forwarded-groups", "")
+    return {g.strip() for g in re.split(r"[,| ]+", groups_raw) if g.strip()}
+
+
 def is_admin(request: Request) -> bool:
     if not ADMIN_GROUP_IDS:
         return False
-    groups_raw = request.headers.get("x-forwarded-groups", "")
-    user_groups = {g.strip() for g in re.split(r"[,| ]+", groups_raw) if g.strip()}
-    return bool(ADMIN_GROUP_IDS & user_groups)
+    return bool(ADMIN_GROUP_IDS & _user_groups(request))
+
+
+def is_superadmin(request: Request) -> bool:
+    """True when one of the user's groups grants audit access.
+
+    A separate gate from `is_admin`: super-admins may open /admin and read the
+    audit log. Empty SUPERADMIN_GROUP_IDS means the admin area is disabled.
+    """
+    if not SUPERADMIN_GROUP_IDS:
+        return False
+    return bool(SUPERADMIN_GROUP_IDS & _user_groups(request))
 
 
 def safe_join(base: str, *paths: str) -> str:
@@ -82,6 +98,29 @@ def get_icon_class(name: str, is_dir: bool = False) -> str:
     return "icon-file"
 
 
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif", ".webp")
+
+
+def is_image(name: str) -> bool:
+    """Whether the file can be shown in the gallery.
+
+    Deliberately narrower than `get_icon_class`: SVG is never rendered inline
+    (see `get_mime_type`), so it must not end up in the photo view either.
+    """
+    return os.path.splitext(name)[1].lower() in IMAGE_EXTENSIONS
+
+
+def attachment_disposition(filename: str) -> dict[str, str]:
+    """Content-Disposition header that survives non-ASCII names.
+
+    Sends both the ASCII-sanitised `filename` for old clients and the RFC 5987
+    `filename*` form that modern browsers prefer.
+    """
+    fallback = re.sub(r"[^A-Za-z0-9._ -]", "_", filename).strip() or "download.zip"
+    quoted = quote(filename, safe="")
+    return {"Content-Disposition": f'attachment; filename="{fallback}"; filename*=UTF-8\'\'{quoted}'}
+
+
 def get_mime_type(name: str) -> str | None:
     # Only inline-render formats that cannot execute scripts in the browser.
     # SVG is intentionally excluded — it can carry <script> and would be a stored XSS vector.
@@ -124,6 +163,7 @@ def common_context(request: Request) -> dict:
         "brand_logo_url": BRAND_LOGO_URL,
         "current_user": user_name,
         "is_admin": is_admin(request),
+        "is_superadmin": is_superadmin(request),
         "app_title": APP_TITLE,
         "app_version": APP_VERSION,
         "footer_links": _footer_links,

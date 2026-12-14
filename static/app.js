@@ -300,19 +300,290 @@
     }
   };
 
+  /* ── View switch (list ⇄ gallery) ────────────────────────── */
+
+  var VIEW_KEY = "eyeshare-view";
+
+  function currentView() {
+    if (!document.getElementById("gallery-grid")) return "list";
+    var stored = localStorage.getItem(VIEW_KEY);
+    if (stored === "list" || stored === "gallery") return stored;
+    return typeof DEFAULT_VIEW !== "undefined" ? DEFAULT_VIEW : "list";
+  }
+
+  window.setView = function (view) {
+    if (!document.getElementById("gallery-grid")) view = "list";
+    localStorage.setItem(VIEW_KEY, view);
+    applyView(view);
+  };
+
+  function applyView(view) {
+    // On <html>, so the inline bootstrap in browse.html can set it before paint.
+    document.documentElement.classList.toggle("view-gallery", view === "gallery");
+    document.documentElement.classList.toggle("view-list", view !== "gallery");
+    var buttons = document.querySelectorAll(".view-btn");
+    for (var i = 0; i < buttons.length; i++) {
+      var active = buttons[i].getAttribute("data-view") === view;
+      buttons[i].classList.toggle("view-btn-active", active);
+      buttons[i].setAttribute("aria-pressed", active ? "true" : "false");
+    }
+    syncSelectionUI();
+  }
+
+  /* ── Selection & ZIP download ────────────────────────────── */
+
+  // One name may carry two checkboxes (table row + gallery tile), so the set is
+  // the source of truth and the boxes are mirrored from it.
+  var selected = new Set();
+
+  function visibleCheckboxes() {
+    var inGallery = document.documentElement.classList.contains("view-gallery");
+    var scope = inGallery
+      ? document.getElementById("gallery-grid")
+      : document.querySelector(".file-list");
+    if (!scope) return [];
+    return Array.prototype.slice.call(scope.querySelectorAll("input[data-select]"));
+  }
+
+  window.onSelectionChange = function (input) {
+    var name = input.getAttribute("data-select");
+    if (input.checked) selected.add(name);
+    else selected.delete(name);
+    syncSelectionUI();
+  };
+
+  function syncSelectionUI() {
+    var all = document.querySelectorAll("input[data-select]");
+    for (var i = 0; i < all.length; i++) {
+      var name = all[i].getAttribute("data-select");
+      all[i].checked = selected.has(name);
+      var tile = all[i].closest(".gallery-tile");
+      if (tile) tile.classList.toggle("tile-selected", all[i].checked);
+      var row = all[i].closest("tr");
+      if (row) row.classList.toggle("row-selected", all[i].checked);
+    }
+
+    var count = selected.size;
+    var counter = document.getElementById("selection-count");
+    if (counter) {
+      counter.textContent = T("browse.selected", "count", count);
+      counter.hidden = count === 0;
+    }
+    var zipBtn = document.getElementById("zip-selection-btn");
+    if (zipBtn) zipBtn.disabled = count === 0;
+
+    var boxes = visibleCheckboxes();
+    var allChecked = boxes.length > 0 && boxes.every(function (b) { return b.checked; });
+    var selectBtn = document.getElementById("select-all-btn");
+    if (selectBtn) {
+      selectBtn.textContent = allChecked ? T("browse.select_none") : T("browse.select_all");
+      selectBtn.setAttribute("data-mode", allChecked ? "none" : "all");
+    }
+  }
+
+  window.toggleSelectAll = function () {
+    var boxes = visibleCheckboxes();
+    var check = !(boxes.length > 0 && boxes.every(function (b) { return b.checked; }));
+    boxes.forEach(function (b) {
+      var name = b.getAttribute("data-select");
+      if (check) selected.add(name);
+      else selected.delete(name);
+    });
+    syncSelectionUI();
+  };
+
+  window.noteZipStart = function () {
+    showToast(T("browse.zip_started"));
+  };
+
+  // A GET keeps the download shareable and needs no CSRF dance; only an
+  // over-long URL (hundreds of files) falls back to the POST form.
+  var MAX_ZIP_URL = 4000;
+
+  window.downloadSelection = function () {
+    if (!selected.size) return;
+    var names = Array.from(selected);
+    var base = "/zip/" + CURRENT_PATH.split("/").map(encodeURIComponent).join("/");
+    var query = names.map(function (n) { return "n=" + encodeURIComponent(n); }).join("&");
+    var url = base + "?" + query;
+
+    if (url.length <= MAX_ZIP_URL) {
+      window.location.href = url;
+    } else {
+      var form = document.getElementById("zip-post-form");
+      if (!form) return;
+      form.innerHTML = "";
+      names.forEach(function (n) {
+        var input = document.createElement("input");
+        input.type = "hidden";
+        input.name = "n";
+        input.value = n;
+        form.appendChild(input);
+      });
+      form.submit();
+    }
+    noteZipStart();
+  };
+
+  /* ── Lightbox / slideshow ────────────────────────────────── */
+
+  var SLIDESHOW_MS = 4500;
+  var lightboxIndex = -1;
+  var slideshowTimer = null;
+
+  function galleryItems() {
+    return typeof GALLERY !== "undefined" ? GALLERY : [];
+  }
+
+  window.openLightbox = function (index) {
+    var box = document.getElementById("lightbox");
+    if (!box || !galleryItems().length) return;
+    box.hidden = false;
+    document.body.classList.add("lightbox-open");
+    showImage(index);
+  };
+
+  window.closeLightbox = function () {
+    var box = document.getElementById("lightbox");
+    if (!box) return;
+    stopSlideshow();
+    box.hidden = true;
+    document.body.classList.remove("lightbox-open");
+    lightboxIndex = -1;
+    if (document.fullscreenElement) document.exitFullscreen();
+  };
+
+  function showImage(index) {
+    var items = galleryItems();
+    if (!items.length) return;
+    // Wrap around so the slideshow loops forever.
+    lightboxIndex = (index + items.length) % items.length;
+    var item = items[lightboxIndex];
+
+    var img = document.getElementById("lightbox-img");
+    var spinner = document.getElementById("lightbox-spinner");
+    var title = document.getElementById("lightbox-title");
+    var counter = document.getElementById("lightbox-counter");
+    var download = document.getElementById("lightbox-download");
+
+    if (spinner) spinner.style.display = "block";
+    img.classList.remove("is-loaded");
+    img.onload = function () {
+      img.classList.add("is-loaded");
+      if (spinner) spinner.style.display = "none";
+    };
+    img.onerror = function () {
+      if (spinner) spinner.style.display = "none";
+    };
+    img.src = item.url;
+    img.alt = item.name;
+    if (title) title.textContent = item.name;
+    if (counter) counter.textContent = T("gallery.counter", "current", lightboxIndex + 1, "total", items.length);
+    if (download) download.href = item.download_url;
+
+    preload(lightboxIndex + 1);
+    preload(lightboxIndex - 1);
+  }
+
+  function preload(index) {
+    var items = galleryItems();
+    if (!items.length) return;
+    var item = items[(index + items.length) % items.length];
+    var img = new Image();
+    img.src = item.url;
+  }
+
+  window.stepLightbox = function (delta) {
+    if (lightboxIndex < 0) return;
+    showImage(lightboxIndex + delta);
+  };
+
+  window.toggleSlideshow = function () {
+    if (slideshowTimer) stopSlideshow();
+    else startSlideshow();
+  };
+
+  function startSlideshow() {
+    var box = document.getElementById("lightbox");
+    if (!box || box.hidden) return;
+    slideshowTimer = setInterval(function () { stepLightbox(1); }, SLIDESHOW_MS);
+    box.classList.add("slideshow-running");
+    var btn = document.getElementById("lightbox-play");
+    if (btn) btn.setAttribute("title", T("gallery.slideshow_stop"));
+  }
+
+  function stopSlideshow() {
+    if (slideshowTimer) clearInterval(slideshowTimer);
+    slideshowTimer = null;
+    var box = document.getElementById("lightbox");
+    if (box) box.classList.remove("slideshow-running");
+    var btn = document.getElementById("lightbox-play");
+    if (btn) btn.setAttribute("title", T("gallery.slideshow"));
+  }
+
+  window.toggleGalleryFullscreen = function () {
+    var box = document.getElementById("lightbox");
+    if (!box) return;
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (box.requestFullscreen) box.requestFullscreen();
+  };
+
+  function initLightboxGestures() {
+    var stage = document.getElementById("lightbox-stage");
+    if (!stage) return;
+
+    var startX = 0;
+    var startY = 0;
+    stage.addEventListener("touchstart", function (e) {
+      startX = e.changedTouches[0].clientX;
+      startY = e.changedTouches[0].clientY;
+    }, { passive: true });
+
+    stage.addEventListener("touchend", function (e) {
+      var dx = e.changedTouches[0].clientX - startX;
+      var dy = e.changedTouches[0].clientY - startY;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+        stopSlideshow();
+        stepLightbox(dx < 0 ? 1 : -1);
+      } else if (dy > 80 && Math.abs(dy) > Math.abs(dx)) {
+        closeLightbox();
+      }
+    }, { passive: true });
+
+    // Click on the backdrop (not the image) closes the viewer.
+    stage.addEventListener("click", function (e) {
+      if (e.target === stage) closeLightbox();
+    });
+  }
+
   /* ── Keyboard shortcuts ──────────────────────────────────── */
 
   document.addEventListener("keydown", function (e) {
+    var box = document.getElementById("lightbox");
+    var lightboxOpen = box && !box.hidden;
+
     if (e.key === "Escape") {
+      if (lightboxOpen) closeLightbox();
       closeMkdirModal();
       closeRenameModal();
       closeDeleteModal();
+      return;
     }
+    if (!lightboxOpen) return;
+
+    if (e.key === "ArrowRight") { stopSlideshow(); stepLightbox(1); }
+    else if (e.key === "ArrowLeft") { stopSlideshow(); stepLightbox(-1); }
+    else if (e.key === "Home") { stopSlideshow(); showImage(0); }
+    else if (e.key === "End") { stopSlideshow(); showImage(galleryItems().length - 1); }
+    else if (e.key === " ") { e.preventDefault(); toggleSlideshow(); }
+    else if (e.key === "f" || e.key === "F") { toggleGalleryFullscreen(); }
   });
 
   /* ── Init ────────────────────────────────────────────────── */
 
   document.addEventListener("DOMContentLoaded", function () {
     initDropzone();
+    applyView(currentView());
+    initLightboxGestures();
   });
 })();

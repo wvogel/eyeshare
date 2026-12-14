@@ -98,6 +98,25 @@ def test_no_pagination_when_under_threshold(client_with_files):
     assert len(_names_in_order(r.text)) == 20
 
 
+def test_slight_overflow_stays_on_one_page(client_with_files):
+    """26 or 27 entries would leave a near-empty second page — show them whole."""
+    c, root = client_with_files
+    for i in range(27):
+        _write(root, f"file_{i:02d}.txt", 10)
+    r = c.get("/browse/", headers=AUTH)
+    assert "page-link" not in r.text
+    assert len(_names_in_order(r.text)) == 27
+
+
+def test_pagination_starts_at_28_entries(client_with_files):
+    c, root = client_with_files
+    for i in range(28):
+        _write(root, f"file_{i:02d}.txt", 10)
+    r = c.get("/browse/", headers=AUTH)
+    assert "page-link" in r.text
+    assert len(_names_in_order(r.text)) == 25
+
+
 def test_pagination_appears_above_threshold(client_with_files):
     c, root = client_with_files
     for i in range(60):

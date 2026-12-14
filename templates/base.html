@@ -13,7 +13,16 @@
         document.documentElement.style.setProperty("--brand-glow-delay", "-" + s.toFixed(1) + "s");
       })();
     </script>
-    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v={{ v }}">
+    <link rel="apple-touch-icon" sizes="152x152" href="/static/apple-touch-icon-152.png?v={{ v }}">
+    <link rel="apple-touch-icon" sizes="167x167" href="/static/apple-touch-icon-167.png?v={{ v }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png?v={{ v }}">
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+    <meta name="theme-color" content="#141450">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="{{ app_title }}">
     <link rel="stylesheet" href="/static/style.css?v={{ v }}">
   </head>
   <body>
@@ -27,6 +36,11 @@
           {% if app_title and app_title|lower != 'eyeshare' %}<span class="brand-subtitle">{{ app_title }}</span>{% endif %}
         </a>
         <div class="topbar-actions">
+          {% if is_superadmin %}
+          <a class="header-admin-link{% if request.url.path.startswith('/admin') %} is-active{% endif %}" href="/admin" aria-label="{{ t('header.admin') }}" title="{{ t('header.admin') }}">
+            <svg class="header-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v6c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6l7-4z"/></svg>
+          </a>
+          {% endif %}
           <button type="button" class="header-lang-toggle" onclick="toggleLanguage()" title="{{ t('header.toggle_language') }}">
             <span class="lang-label">{{ get_language()|upper }}</span>
           </button>
@@ -38,7 +52,7 @@
           <div class="topbar-user">
             {% if is_admin %}<span class="admin-badge">{{ t('header.admin') }}</span>{% endif %}
             <span class="user-name">{{ current_user }}</span>
-            <a class="logout-link" href="{{ logout_url }}" aria-label="{{ t('header.logout') }}" title="{{ t('header.logout') }}">
+            <a class="logout-link" href="/logout" aria-label="{{ t('header.logout') }}" title="{{ t('header.logout') }}">
               <svg class="header-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             </a>
           </div>
@@ -110,6 +124,31 @@
         matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function() {
           if (current === "auto") applyTheme("auto");
         });
+      })();
+    </script>
+    <script>
+      (function staleReload() {
+        var STALE_MS = 60 * 1000;
+        var loadedAt = Date.now();
+        function busy() {
+          // getClientRects() rather than offsetParent — the latter is null for
+          // the fixed-position overlays (modals, lightbox) we're checking for.
+          var els = document.querySelectorAll('.modal-overlay, #upload-progress, .lightbox');
+          for (var i = 0; i < els.length; i++) {
+            if (els[i].getClientRects().length > 0) return true;
+          }
+          return false;
+        }
+        function reloadIfStale() {
+          if (!busy() && Date.now() - loadedAt > STALE_MS) location.reload();
+        }
+        window.addEventListener('pageshow', function (e) {
+          if (e.persisted) location.reload();
+        });
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') reloadIfStale();
+        });
+        window.addEventListener('focus', reloadIfStale);
       })();
     </script>
     <script src="/static/app.js?v={{ v }}"></script>

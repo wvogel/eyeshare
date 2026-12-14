@@ -1,7 +1,5 @@
 {% extends "base.html" %}
 
-{% block title %}{{ t('browse.title') }} – {{ app_title }}{% endblock %}
-
 {# Persist sort state across navigation; empty string when on defaults so URLs stay clean. #}
 {% set sort_query = ('?sort=' ~ sort ~ '&dir=' ~ dir) if (sort != 'name' or dir != 'asc') else '' %}
 {% macro sort_link(col) -%}
@@ -13,6 +11,14 @@
 {%- endmacro %}
 
 {% block content %}
+{# Pick the view before first paint so the list doesn't flash in a photo folder. #}
+<script>
+  (function () {
+    var stored = localStorage.getItem("eyeshare-view");
+    var view = (stored === "list" || stored === "gallery") ? stored : {{ ('gallery' if image_folder else 'list')|tojson }};
+    document.documentElement.classList.add(view === "gallery" && {{ (gallery|length > 0)|tojson }} ? "view-gallery" : "view-list");
+  })();
+</script>
 <div class="browse-page">
 
   {# ── Breadcrumb ────────────────────────────────────────────── #}
@@ -68,12 +74,65 @@
   </div>
   {% endif %}
 
-  {# ── File listing ──────────────────────────────────────────── #}
+  {# ── View switch & bulk download ───────────────────────────── #}
   {% if entries %}
+  <div class="browse-toolbar">
+    {% if gallery %}
+    <div class="view-switch" role="group" aria-label="{{ t('browse.view_label') }}">
+      <button type="button" class="view-btn" data-view="list" onclick="setView('list')">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        <span>{{ t('browse.view_list') }}</span>
+      </button>
+      <button type="button" class="view-btn" data-view="gallery" onclick="setView('gallery')">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span>{{ t('browse.view_gallery') }}</span>
+      </button>
+    </div>
+    {% endif %}
+
+    <div class="toolbar-actions">
+      <span class="selection-count" id="selection-count" hidden></span>
+      <button type="button" class="btn btn-secondary" id="select-all-btn" onclick="toggleSelectAll()">
+        {{ t('browse.select_all') }}
+      </button>
+      <button type="button" class="btn btn-secondary" id="zip-selection-btn" onclick="downloadSelection()" disabled>
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>{{ t('browse.download_selection') }}</span>
+      </button>
+      <a class="btn btn-primary" href="/zip/{{ current_path|urlencode_path }}" onclick="noteZipStart()">
+        <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v11a2 2 0 01-2 2H5a2 2 0 01-2-2V8"/><rect x="1" y="3" width="22" height="5" rx="1"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
+        <span>{{ t('browse.download_all') }}</span>
+      </a>
+    </div>
+  </div>
+
+  {# ── Gallery ───────────────────────────────────────────────── #}
+  {% if gallery %}
+  <div class="gallery-grid" id="gallery-grid">
+    {% for img in gallery %}
+    <figure class="gallery-tile">
+      <button type="button" class="gallery-thumb" onclick="openLightbox({{ loop.index0 }})" aria-label="{{ img.name }}">
+        <img src="{{ img.url }}" alt="{{ img.name }}" loading="lazy" decoding="async">
+      </button>
+      <label class="gallery-select" title="{{ t('browse.select_file') }}">
+        <input type="checkbox" data-select="{{ img.name }}" onchange="onSelectionChange(this)">
+        <span aria-hidden="true"></span>
+      </label>
+      <a class="gallery-download" href="{{ img.download_url }}" title="{{ t('browse.download') }}" aria-label="{{ t('browse.download') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      </a>
+      <figcaption>{{ img.name }}</figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {# ── File listing ──────────────────────────────────────────── #}
   <div class="file-list-card">
     <table class="file-list">
       <thead>
         <tr>
+          <th class="col-select"></th>
           <th class="col-icon"></th>
           <th class="col-name">
             <a href="{{ sort_link('name') }}" class="sort-link {% if sort == 'name' %}sort-active{% endif %}">
@@ -101,6 +160,11 @@
         {% set entry_path = (current_path ~ '/' ~ entry.name if current_path else entry.name) %}
         {% set entry_url = entry_path|urlencode_path %}
         <tr class="file-row" data-name="{{ entry.name }}" data-is-dir="{{ 'true' if entry.is_dir else 'false' }}">
+          <td class="col-select">
+            <label class="row-select" title="{{ t('browse.select_file') }}">
+              <input type="checkbox" data-select="{{ entry.name }}" onchange="onSelectionChange(this)">
+            </label>
+          </td>
           <td class="col-icon">
             <span class="file-icon {{ entry.icon_class }}"></span>
           </td>
@@ -108,7 +172,7 @@
             {% if entry.is_dir %}
               <a href="/browse/{{ entry_url }}{{ sort_query }}" class="file-link folder-link">{{ entry.name }}</a>
             {% else %}
-              <a href="/browse/{{ entry_url }}" class="file-link" {% if entry.can_inline %}target="_blank"{% endif %}>{{ entry.name }}</a>
+              <a href="/browse/{{ entry_url }}?v={{ entry.modified.timestamp()|int }}" class="file-link" {% if entry.can_inline %}target="_blank"{% endif %}>{{ entry.name }}</a>
             {% endif %}
           </td>
           <td class="col-size">
@@ -119,7 +183,7 @@
           </td>
           <td class="col-actions">
             {% if not entry.is_dir %}
-              <a href="/download/{{ entry_url }}" class="action-btn" title="{{ t('browse.download') }}">
+              <a href="/download/{{ entry_url }}?v={{ entry.modified.timestamp()|int }}" class="action-btn" title="{{ t('browse.download') }}">
                 <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               </a>
             {% endif %}
@@ -223,7 +287,52 @@
   </div>
 </div>
 
+{# ── Photo viewer ─────────────────────────────────────────────── #}
+{% if gallery %}
+<div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="{{ t('gallery.viewer') }}" hidden>
+  <div class="lightbox-bar">
+    <div class="lightbox-meta">
+      <span class="lightbox-title" id="lightbox-title"></span>
+      <span class="lightbox-counter" id="lightbox-counter"></span>
+    </div>
+    <div class="lightbox-tools">
+      <button type="button" class="lightbox-btn" id="lightbox-play" onclick="toggleSlideshow()" title="{{ t('gallery.slideshow') }}" aria-label="{{ t('gallery.slideshow') }}">
+        <svg class="icon-play" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20"/></svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+      </button>
+      <button type="button" class="lightbox-btn" onclick="toggleGalleryFullscreen()" title="{{ t('gallery.fullscreen') }}" aria-label="{{ t('gallery.fullscreen') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      </button>
+      <a class="lightbox-btn" id="lightbox-download" href="#" title="{{ t('browse.download') }}" aria-label="{{ t('browse.download') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      </a>
+      <button type="button" class="lightbox-btn" onclick="closeLightbox()" title="{{ t('gallery.close') }}" aria-label="{{ t('gallery.close') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <button type="button" class="lightbox-nav lightbox-prev" onclick="stepLightbox(-1)" title="{{ t('gallery.previous') }}" aria-label="{{ t('gallery.previous') }}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+  </button>
+
+  <div class="lightbox-stage" id="lightbox-stage">
+    <div class="lightbox-spinner" id="lightbox-spinner" aria-hidden="true"></div>
+    <img id="lightbox-img" alt="">
+  </div>
+
+  <button type="button" class="lightbox-nav lightbox-next" onclick="stepLightbox(1)" title="{{ t('gallery.next') }}" aria-label="{{ t('gallery.next') }}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+  </button>
+</div>
+{% endif %}
+
+{# Fallback for selections too long for a URL — the browser streams the POST response straight to disk. #}
+<form id="zip-post-form" method="POST" action="/zip/{{ current_path|urlencode_path }}" target="_blank" hidden></form>
+
 <script>
   var CURRENT_PATH = {{ current_path|tojson }};
+  var GALLERY = {{ gallery|tojson }};
+  var DEFAULT_VIEW = {{ ('gallery' if image_folder else 'list')|tojson }};
 </script>
 {% endblock %}

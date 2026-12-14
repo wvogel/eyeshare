@@ -25,9 +25,17 @@ Deployment konfigurierbar — eine Codebasis, beliebig viele Instanzen.
 ## Features
 
 - Ordner- und Datei-Browser mit Breadcrumb-Navigation
+- Galerie-Ansicht mit Vollbild-Betrachter, Diashow, Tastatur- und Wisch-Navigation —
+  jederzeit auf die Listenansicht umschaltbar, Standard in reinen Bildordnern
+- ZIP-Download ganzer Ordner oder einer Auswahl, gepackt während des Sendens
+  (nichts wird vorher serverseitig zwischengespeichert)
 - Inline-Vorschau für PDFs und nicht-ausführbare Bilder (PNG, JPG, GIF, WebP)
 - Drag-and-Drop-Upload mit Größen-Vorschau und Fortschrittsbalken
 - Admin-Badge und Schreib-Aktionen nur für Mitglieder konfigurierter OIDC-Gruppen
+- Super-Admin-Bereich mit Audit-Log: ein filterbares, sich selbst aktualisierendes
+  Protokoll von Downloads, Vorschauen, Uploads, Ordner-Aktionen, Sitzungsstarts,
+  Logouts und abgelehnten Zugriffen, mit CSV/JSON-Export — nur für eine eigene,
+  von den Schreib-Admins getrennte Gruppe
 - Light-, Dark- und Auto-Theme, vom Nutzer umschaltbar
 - Deutsche und englische UI, pro Nutzer umschaltbar
 - Branding pro Instanz (Titel, Logo, Footer, Copyright)
@@ -45,9 +53,28 @@ Deployment konfigurierbar — eine Codebasis, beliebig viele Instanzen.
 - Dateinamen-Sanitisierung (Windows-, macOS-, Linux-kompatibel)
 - SVG-Uploads werden als Download ausgeliefert — kein Stored-XSS-Vektor
 - Non-root-Container (UID 1000) auf Port `8080`
-- Admin-Operationen loggen die E-Mail des handelnden Nutzers
+- Aktionen werden in einem Audit-Log festgehalten (SQLite auf eigenem Pfad, außerhalb
+  von `/data/files`); der Super-Admin-Bereich ist über `EYESHARE_SUPERADMIN_GROUP_IDS`
+  abgesichert, und abgelehnte Zugriffe werden selbst protokolliert
 
 Für das Threat-Model und Meldung von Schwachstellen siehe [SECURITY.md](SECURITY.md).
+
+### Super-Admin-Bereich & Audit-Log
+
+`EYESHARE_SUPERADMIN_GROUP_IDS` in der `.env` auf eine oder mehrere OIDC-Gruppen-IDs
+setzen (kommasepariert). Dies ist ein **eigener** Zugang, getrennt von
+`EYESHARE_ADMIN_GROUP_IDS` (das die Schreib-Aktionen freischaltet): Super-Admins
+müssen keine Datei-Admins sein und umgekehrt. Mitglieder — die zusätzlich durch den
+Proxy gelassen werden müssen — bekommen einen Admin-Link in der Kopfzeile und Zugriff
+auf `/admin`: eine Übersicht plus ein filterbares, sich selbst aktualisierendes
+Ereignis-Log mit CSV/JSON-Export. Ereignisse liegen in SQLite unter
+`EYESHARE_AUDIT_DB_PATH` (Standard `/data/audit/audit.db`, eigener Bind-Mount außerhalb
+von `/data/files`) und werden nach `EYESHARE_AUDIT_RETENTION_DAYS` geprunt (Standard
+365; `0` = unbegrenzt). Echte Fehl-Logins behandelt der OIDC-Provider/oauth2-proxy und
+erreichen die App nie; das Log erfasst stattdessen abgelehnte Zugriffe auf App-Ebene
+(fehlende Auth-Header, Path-Escape-Versuche, Nicht-Super-Admins an `/admin`). Ist
+`EYESHARE_SUPERADMIN_GROUP_IDS` leer, ist der Admin-Bereich abgeschaltet — das Logging
+läuft trotzdem weiter.
 
 ## Schnellstart
 
@@ -112,7 +139,7 @@ eyeshare/
 ├── Dockerfile
 ├── docker-compose.yml
 ├── Makefile                 make help
-├── .gitlab-ci.yml           Lint → Test → Webhook-Deploy
+├── .gitlab-ci.yml           Lint → Test → Image → Webhook-Deploy
 ├── renovate.json            Automatische Dependency-Updates
 ├── .env.example
 └── oauth2-proxy.env.example

@@ -1,7 +1,7 @@
 # eyeshare
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org)
+[![Python 3.15](https://img.shields.io/badge/python-3.15-blue.svg)](https://www.python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.116-009688.svg)](https://fastapi.tiangolo.com)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![GitHub stars](https://img.shields.io/github/stars/wvogel/eyeshare?style=social)](https://github.com/wvogel/eyeshare)
@@ -24,9 +24,17 @@ groups are per-deployment — one codebase, many instances.
 ## Features
 
 - Folder and file browsing with breadcrumb navigation
+- Gallery view with full-screen viewer, slideshow, keyboard and swipe navigation —
+  switchable back to the list at any time, and the default in image-only folders
+- ZIP download of a whole folder or a hand-picked selection, compressed on the fly
+  while it is sent (nothing is staged on the server first)
 - Inline preview for PDFs and non-executable images (PNG, JPG, GIF, WebP)
 - Drag-and-drop upload with size preview and progress bar
 - Admin badge and write actions only for members of configured OIDC groups
+- Super-admin area with an audit log: a filterable, self-refreshing record of
+  downloads, previews, uploads, folder actions, session starts, logouts and
+  denied access, with CSV/JSON export — gated by its own group, separate from
+  the write admins
 - Light, dark, and auto theme, user-switchable
 - German and English UI, switchable per user
 - Per-instance branding (title, logo, footer, copyright)
@@ -44,9 +52,26 @@ groups are per-deployment — one codebase, many instances.
 - Filename sanitisation (Windows, macOS, Linux compatible)
 - SVG uploads are served as downloads — no stored-XSS vector
 - Non-root container (UID 1000) on port `8080`
-- Admin operations log the acting user's email
+- Actions are kept in an audit log (SQLite on its own path, outside `/data/files`);
+  the super-admin area is gated by `EYESHARE_SUPERADMIN_GROUP_IDS`, and denied
+  access is itself recorded
 
 For threat model and reporting see [SECURITY.md](SECURITY.md).
+
+### Super-admin area & audit log
+
+Set `EYESHARE_SUPERADMIN_GROUP_IDS` in `.env` to one or more OIDC group IDs
+(comma-separated). This is a **separate** gate from `EYESHARE_ADMIN_GROUP_IDS`
+(which grants the write actions): super-admins need not be file admins and vice
+versa. Members — who must also be let through the proxy — get an admin link in the
+header and access to `/admin`: an overview plus a filterable, self-refreshing event
+log with CSV/JSON export. Events live in SQLite at `EYESHARE_AUDIT_DB_PATH` (default
+`/data/audit/audit.db`, its own bind mount outside `/data/files`) and are pruned
+after `EYESHARE_AUDIT_RETENTION_DAYS` (default 365; `0` = keep forever). Real failed
+logins are handled by the OIDC provider/oauth2-proxy and never reach the app; the log
+instead captures app-level denials (missing auth headers, path-escape attempts,
+non-super-admins hitting `/admin`). Leaving `EYESHARE_SUPERADMIN_GROUP_IDS` empty
+disables the admin area — logging still runs.
 
 ## Quick start
 
@@ -88,7 +113,7 @@ make down        # docker compose down --remove-orphans
 
 ## Tech stack
 
-- **Backend:** Python 3.12, FastAPI, Jinja2, Uvicorn
+- **Backend:** Python 3.15, FastAPI, Jinja2, Uvicorn
 - **Frontend:** Vanilla JS, CSS Custom Properties
 - **Auth:** oauth2-proxy, OIDC
 - **Deployment:** Docker Compose, GitLab CI/CD
@@ -111,7 +136,7 @@ eyeshare/
 ├── Dockerfile
 ├── docker-compose.yml
 ├── Makefile                 make help
-├── .gitlab-ci.yml           lint → test → webhook deploy
+├── .gitlab-ci.yml           lint → test → image → webhook deploy
 ├── renovate.json            automated dependency updates
 ├── .env.example
 └── oauth2-proxy.env.example

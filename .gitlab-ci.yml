@@ -1,28 +1,79 @@
+include:
+  - project: 'it/ci-templates'
+    file: '/security.yml'
+
 stages:
   - check
+  - security
+  - build
   - deploy
+
+variables:
+  # Shared SAST rule `sqlalchemy-execute-raw-query` is a SQLAlchemy-specific
+  # check; eyeshare uses sqlite3 directly (no SQLAlchemy), so it only ever
+  # fires false positives here. Switched off project-wide per the template's
+  # SAST_SEMGREP_EXCLUDE_RULES knob. Bandit B608 covers raw-SQL construction.
+  SAST_SEMGREP_EXCLUDE_RULES: "python.sqlalchemy.security.sqlalchemy-execute-raw-query.sqlalchemy-execute-raw-query"
 
 lint:
   stage: check
-  image: python:3.12-slim
+  image: python:3.15-slim
   script:
-    - pip install --no-cache-dir ruff==0.8.4
+    - pip install --no-cache-dir ruff==0.17.6
     - ruff check .
 
 test:
   stage: check
-  image: python:3.12-slim
+  image: python:3.15-slim
   script:
     - pip install --no-cache-dir -r requirements-dev.txt
     - pytest -v
 
+# A release is a tag vX.Y.Z. Its pipeline builds the image once and pushes it
+# to the registry as <repository>:vX.Y.Z; the servers pull it instead of each
+# building their own (deploy.sh, EYESHARE_IMAGE). The target is this project's
+# registry or, if set, IMAGE_REPOSITORY (registry/path, no tag) with
+# IMAGE_REGISTRY_USER and IMAGE_REGISTRY_PASSWORD.
+#
+# The build uses Docker on the runner tagged "image-build": a Docker executor
+# that hands the job the host's Docker socket. It only takes protected
+# branches and tags, which is why v* is a protected tag.
+build-image:
+  stage: build
+  tags: [image-build]
+  image: docker:cli
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
+  variables:
+    # Credentials of this job only, outside the build context.
+    DOCKER_CONFIG: "$CI_PROJECT_DIR.tmp/docker"
+  script:
+    - |
+      repository="${IMAGE_REPOSITORY:-$CI_REGISTRY_IMAGE}"
+      user="${IMAGE_REGISTRY_USER:-$CI_REGISTRY_USER}"
+      password="${IMAGE_REGISTRY_PASSWORD:-$CI_REGISTRY_PASSWORD}"
+      printf '%s' "$password" | docker login "${repository%%/*}" -u "$user" --password-stdin
+      docker build --pull -t "$repository:$CI_COMMIT_TAG" .
+      docker push "$repository:$CI_COMMIT_TAG"
+  after_script:
+    - |
+      docker rmi "${IMAGE_REPOSITORY:-$CI_REGISTRY_IMAGE}:$CI_COMMIT_TAG" || true
+      rm -rf "$CI_PROJECT_DIR.tmp/docker"
+
+# Only a release rolls out, not a push to main. The DEPLOY_WEBHOOK_* variables
+# are protected and v* is a protected tag: only maintainers can create a tag
+# that rolls out.
 deploy:
   stage: deploy
   image: alpine/curl
-  only:
-    - main
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/'
   script:
     - |
+      if ! env | grep -q '^DEPLOY_WEBHOOK'; then
+        echo "No DEPLOY_WEBHOOK_* variable in this pipeline (is the tag protected?)" >&2
+        exit 1
+      fi
       env | grep '^DEPLOY_WEBHOOK' | while IFS='=' read -r name url; do
         echo "Triggering ${name}..."
         curl -f --show-error -X POST "$url"

@@ -57,17 +57,30 @@ project; only `oauth2-proxy` needs a unique container name across the host
 
 ## CI/CD
 
+A release is a tag `vX.Y.Z`; a push to `main` only runs the checks. The tag's
+GitLab pipeline (see `.gitlab-ci.yml`) runs `ruff`, `pytest` and the SAST
+jobs, builds the image once and pushes it to the registry as
+`<repository>:vX.Y.Z`, then iterates over every `DEPLOY_WEBHOOK*` variable and
+POSTs to the URL. Add one such variable per instance.
+
 `deploy.sh` is the script each deployment host runs when triggered by a
 webhook. It:
 
-1. fetches `main`, hard-resets the working tree,
-2. runs `docker compose down --remove-orphans`,
-3. rebuilds without cache,
-4. brings the stack up with `--remove-orphans` for safety.
+1. fetches `main` and its tags, hard-resets the working tree,
+2. pulls the image of the latest release tag from the repository named in
+   `EYESHARE_IMAGE` (`.env`, e.g. `registry.example.org/it/eyeshare`) and tags
+   it `eyeshare:latest` — if the pull fails, the running version stays up,
+3. runs `docker compose down --remove-orphans`,
+4. brings the stack up with `--remove-orphans --no-build`,
+5. removes the images of earlier releases.
 
-The GitLab pipeline (see `.gitlab-ci.yml`) runs `ruff` and `pytest`, then
-iterates over every `DEPLOY_WEBHOOK*` variable and POSTs to the URL. Add one
-such variable per instance.
+The host must be logged in to the registry (`docker login` as the user that
+runs `deploy.sh`). Without `EYESHARE_IMAGE` the host builds the image itself,
+without cache, as before.
+
+The image job needs a runner tagged `image-build` (Docker executor with the
+host's Docker socket) and `v*` as a protected tag; the `DEPLOY_WEBHOOK*`
+variables should be protected so that only such a tag can roll out.
 
 ## Upgrading
 

@@ -88,7 +88,8 @@ Before opening an MR:
 3. Tag the release: `git tag -a vX.Y.Z -m "vX.Y.Z"` and push the tag.
 
 > The `.gitlab-ci.yml` shipped in this repo is wired up for the maintainer's
-> own deployments (lint + tests, then a webhook fan-out). For your own fork
-> you can keep the `lint` and `test` jobs and replace the `deploy` stage
+> own deployments (lint + tests; on a release tag an image build and a webhook
+> fan-out). For your own fork you can keep the `lint` and `test` jobs and
+> replace the `build` and `deploy` stages
 > with whatever fits your setup, or remove the file entirely if you deploy
 > by other means.

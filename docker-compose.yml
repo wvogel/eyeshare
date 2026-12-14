@@ -1,5 +1,8 @@
 services:
   app:
+    # With EYESHARE_IMAGE, deploy.sh pulls the release image and tags it as
+    # this; without it the image is built here.
+    image: eyeshare:latest
     build: .
     restart: unless-stopped
     env_file: .env
@@ -7,6 +10,9 @@ services:
       - TZ=${TZ:-Europe/Berlin}
     volumes:
       - ./data/files:/data/files
+      # The audit log (SQLite) lives on its own path, outside /data/files, so it
+      # survives restarts and is never reachable through the browse routes.
+      - ./data/audit:/data/audit
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"]
       interval: 30s
@@ -24,7 +30,7 @@ services:
     restart: unless-stopped
     command: ["valkey-server", "--save", "60", "1", "--loglevel", "warning"]
     volumes:
-      - valkey-data:/data
+      - ./valkey-data:/data
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 30s
