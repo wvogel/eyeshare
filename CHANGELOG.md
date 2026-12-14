@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] — 2026-12-14
+
+### Fixed
+
+- `deploy.sh` exited with an error after a successful rollout when there was no
+  older release image to remove, so the deployment was reported as failed.
+
 ## [1.2.0] — 2026-12-14
 
 ### Added

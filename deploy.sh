@@ -29,8 +29,9 @@ if [ -n "$IMAGE" ]; then
   docker compose up -d --remove-orphans --no-build
   # Drop the images of earlier releases (one still used by another instance
   # on this host stays until that instance has rolled out too).
+  # grep exits 1 when there is nothing to drop; that must not fail the rollout.
   docker images --format '{{.Repository}}:{{.Tag}}' --filter "reference=${IMAGE}" |
-    grep -v ":${RELEASE}\$" |
+    { grep -v ":${RELEASE}\$" || true; } |
     while read -r old; do docker rmi "$old" >/dev/null 2>&1 || true; done
 else
   echo "[deploy] Building image..."
